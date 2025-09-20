@@ -824,7 +824,7 @@ def start_evennia(pprofiler=False, sprofiler=False):
 
     def _portal_started(*args):
         print(
-            "... Portal started.\nServer starting {} ...".format(
+            "... *Portal started.\nServer starting {} ...".format(
                 "(under cProfile)" if sprofiler else ""
             )
         )

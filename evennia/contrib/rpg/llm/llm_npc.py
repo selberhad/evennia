@@ -20,7 +20,7 @@ from twisted.internet.defer import CancelledError, inlineCallbacks
 from evennia import AttributeProperty, Command, DefaultCharacter
 from evennia.utils.utils import make_iter
 
-from .llm_client import LLMClient
+from .llm_client import LLMClient, OpenAILLMClient
 
 # fallback if not specified anywhere else. Check order is
 # npc.db.prompt_prefix, npcClass.prompt_prefix, then settings.LLM_PROMPT_PREFIX, then this
@@ -58,7 +58,11 @@ class LLMNPC(DefaultCharacter):
     @property
     def llm_client(self):
         if not self.ndb.llm_client:
-            self.ndb.llm_client = LLMClient()
+            api_type = getattr(settings, "LLM_API_TYPE", "").lower()
+            if api_type == "openai":
+                self.ndb.llm_client = OpenAILLMClient()
+            else:
+                self.ndb.llm_client = LLMClient()
         return self.ndb.llm_client
 
     @property

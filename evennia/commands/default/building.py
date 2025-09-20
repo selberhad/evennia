@@ -715,10 +715,10 @@ class CmdCreate(ObjManipCommand):
 
             if aliases:
                 string = (
-                    f"You create a new {obj.typename}: {obj.name} (aliases: {', '.join(aliases)})."
+                    f"You create a new {obj.typename}: {obj.name} (#{obj.id}) (aliases: {', '.join(aliases)})."
                 )
             else:
-                string = f"You create a new {obj.typename}: {obj.name}."
+                string = f"You create a new {obj.typename}: {obj.name} (#{obj.id})."
 
             if "drop" in self.switches:
                 if caller.location:

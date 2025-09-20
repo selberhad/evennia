@@ -39,10 +39,20 @@ DEFAULT_LLM_HOST = "http://127.0.0.1:5000"
 DEFAULT_LLM_PATH = "/api/v1/generate"
 DEFAULT_LLM_HEADERS = {"Content-Type": ["application/json"]}
 DEFAULT_LLM_PROMPT_KEYNAME = "prompt"
-DEFAULT_LLM_API_TYPE = ""  # or openai
+DEFAULT_LLM_API_TYPE = "openai"  # or openai
 DEFAULT_LLM_REQUEST_BODY = {
     "max_new_tokens": 250,  # max number of tokens to generate
     "temperature": 0.7,  # higher = more random, lower = more predictable
+}
+
+# OpenAI-specific defaults
+DEFAULT_OPENAI_HOST = "https://api.openai.com"
+DEFAULT_OPENAI_PATH = "/v1/chat/completions"
+DEFAULT_OPENAI_HEADERS = {"Content-Type": ["application/json"]}
+DEFAULT_OPENAI_REQUEST_BODY = {
+    "model": "gpt-3.5-turbo",
+    "temperature": 0.7,
+    "max_tokens": 250,
 }
 
 
@@ -170,7 +180,81 @@ class LLMClient:
         if status_code == 200:
             if settings.DEBUG:
                 logger.log_info(f"LLM response: {response}")
-            return json.loads(response)["results"][0]["text"]
+            return self._parse_response(json.loads(response))
         else:
-            logger.log_err(f"LLM API error (status {status_code}): {response}")
+            logger.log_err(f"LLM API error (type {self.api_type}, status {status_code}): {response}")
             return ""
+
+    def _parse_response(self, response_data):
+        """Parse the response from the LLM server. Override in subclasses for different APIs."""
+        return response_data["results"][0]["text"]
+
+
+class OpenAILLMClient(LLMClient):
+    """
+    A specialized client for communicating with OpenAI's API using the official OpenAI Python library.
+    
+    Uses best practices including proper error handling, response validation, and async support.
+    """
+
+    def __init__(self, on_bad_request=None):
+        # Initialize with OpenAI-specific defaults
+        super().__init__(on_bad_request)
+        
+        # Debug print to verify this is being used
+        logger.log_info("DEBUG: OpenAILLMClient initialized!")
+        
+        # Set the api_type for logging
+        self.api_type = "openai"
+        
+        # Initialize OpenAI client
+        api_key = getattr(settings, "LLM_OPENAI_API_KEY", None)
+        if not api_key:
+            logger.log_warn("LLM_OPENAI_API_KEY not set in settings - OpenAI API calls will fail")
+            self.openai_client = None
+        else:
+            try:
+                import openai
+                self.openai_client = openai.OpenAI(api_key=api_key)
+                logger.log_info("OpenAI client initialized successfully with provided API key")
+            except ImportError:
+                logger.log_err("OpenAI Python library not installed. Run: pip install openai")
+                self.openai_client = None
+        
+        # Get settings for OpenAI requests
+        self.request_body = getattr(settings, "LLM_REQUEST_BODY", DEFAULT_OPENAI_REQUEST_BODY)
+
+    def get_response(self, prompt):
+        """Get response from OpenAI using the official Python library"""
+        from twisted.internet import defer, threads
+        
+        def _make_openai_request():
+            """Internal function to make the OpenAI request in a thread"""
+            if not self.openai_client:
+                logger.log_err("OpenAI client not initialized - check API key and library installation")
+                return ""
+                
+            prompt_str = "\n".join(make_iter(prompt))
+            
+            try:
+                # Create the chat completion using official library
+                response = self.openai_client.chat.completions.create(
+                    model=self.request_body.get("model", "gpt-3.5-turbo"),
+                    messages=[{"role": "user", "content": prompt_str}],
+                    max_tokens=self.request_body.get("max_tokens", 250),
+                    temperature=self.request_body.get("temperature", 0.7),
+                )
+                
+                # Check if the response completed successfully
+                choice = response.choices[0]
+                if choice.finish_reason not in ["stop", "length"]:
+                    logger.log_warn(f"OpenAI response finished with reason: {choice.finish_reason}")
+                
+                return choice.message.content or ""
+                
+            except Exception as e:
+                logger.log_err(f"LLM API error (type {self.api_type}): {e}")
+                return ""
+        
+        # Run the OpenAI request in a thread to avoid blocking Twisted's event loop
+        return threads.deferToThread(_make_openai_request)
